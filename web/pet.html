@@ -3,21 +3,26 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}canvas{display:block;width:100%;height:100%}</style>
 <canvas id="c"></canvas>
-<script src="rig.js"></script>
+<script src="sounds.js"></script>
 <script src="ragdoll.js"></script>
+<script src="robot.js"></script>
+<script src="pet.js"></script>
 <script>
 const canvas = document.getElementById('c'), ctx = canvas.getContext('2d');
-const image = new Image();
-image.onload = () => {
-  const doll = createDoll(image, () => ({ w: Host.width(), h: Host.height() }));
+{
+  const pet = createPet(() => ({ w: Host.width(), h: Host.height() }), {
+    muted: idle => Host.quiet(idle), play: src => Host.play(src),
+    battery: () => Host.battery(), charging: () => Host.charging(),
+  });
+  window.wake = () => pet.wake();
   // Android sends finger positions in screen coordinates: 0 down, 1 up, 2 move, 3 cancel
-  window.touch = (action, x, y, t) => action === 0 ? doll.down(x, y, t) : action === 2 ? doll.move(x, y, t) : doll.up(t);
+  window.touch = (action, x, y, t) => action === 0 ? pet.down(x, y, t) : action === 2 ? pet.move(x, y, t) : pet.up(t);
   let last, w = 0, h = 0, small = 0;
   requestAnimationFrame(function frame(now) {
     const dt = last ? (now - last) / 1000 : 0;
     last = now;
-    doll.update(dt);
-    const box = doll.bounds();
+    pet.update(dt);
+    const box = pet.box();
     // Size the window in steps: grow at once, shrink after a pause
     const nw = Math.ceil(box.w / 32) * 32, nh = Math.ceil(box.h / 32) * 32;
     small = nw < w || nh < h ? small + dt : 0;
@@ -28,9 +33,8 @@ image.onload = () => {
     if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
     ctx.setTransform(d, 0, 0, d, 0, 0);
     ctx.clearRect(0, 0, innerWidth, innerHeight);
-    doll.draw(ctx, box.x - innerWidth / 2, box.y - innerHeight / 2);
+    pet.draw(ctx, box.x - innerWidth / 2, box.y - innerHeight / 2);
     requestAnimationFrame(frame);
   });
-};
-image.src = 'chibi.png';
+}
 </script>

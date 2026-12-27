@@ -1,6 +1,5 @@
 // Ragdoll shared by the web app and the Android overlay. Units: CSS px (dp on Android).
-function createDoll(image, walls) {
-  const S = 0.17;            // sheet px to screen px: about 170 px tall
+function createDoll(walls, emit, pose) {
   const H = 1 / 120;         // fixed physics step
   const GRAVITY = 1400;
   const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
@@ -9,14 +8,18 @@ function createDoll(image, walls) {
   const restLength = (a, b) => Math.hypot(b.rx - a.rx, b.ry - a.ry);
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
+  // Robot rest pose around the pelvis, left side mirrored
+  const half = { sh: [18, -24], el: [27, -8], wr: [33, 7], hd: [36, 16], hip: [9, 9], kn: [11, 24], an: [11, 39], to: [15, 45] };
+  const rest = { head: [0, -78], neck: [0, -30], waist: [0, -12], pelvis: [0, 4] };
+  for (const [k, [x, y]] of Object.entries(half)) { rest[k + 'L'] = [-x, y]; rest[k + 'R'] = [x, y]; }
   const P = {};
-  for (const [name, [sx, sy]] of Object.entries(RIG.joints)) {
+  for (const [name, [rx, ry]] of Object.entries(rest)) {
+    const big = name === 'neck' || name === 'head';
     P[name] = {
-      rx: (sx - 797) * S, ry: (sy - 470) * S, x: 0, y: 0, px: 0, py: 0,
-      wall: name === 'neck' ? 18 : 6,                       // distance kept from screen edges
-      pad: name === 'neck' || name === 'head' ? 26 : 14,    // artwork around the joint
+      name, rx, ry, x: 0, y: 0, px: 0, py: 0,
+      wall: name === 'neck' ? 30 : name === 'head' ? 10 : 6, pad: big ? 40 : 16,
       stiff: /head|neck|waist|pelvis|sh|hip/.test(name) ? 0.02 : 0.006,
-      flap: /wr|hd/.test(name) ? 7 : 0,
+      flap: /wr|hd/.test(name) ? 3 : 0,
     };
   }
   const points = Object.values(P);
@@ -42,7 +45,7 @@ function createDoll(image, walls) {
   for (const p of points) { p.x = p.px = ax + p.rx; p.y = p.py = ay + p.ry; }
 
   // A spot where the standing pose fits on screen
-  const inside = (x, y, w, h) => [clamp(x, 40, w - 40), clamp(y, 112, h - 94)];
+  const inside = (x, y, w, h) => [clamp(x, 40, w - 40), clamp(y, 100, h - 50)];
 
   function recover() {
     const { w, h } = walls();
@@ -67,7 +70,7 @@ function createDoll(image, walls) {
         b.y = a.y + Math.sin(r) * restLength(a, b);
       });
       for (const p of points) { p.px = p.x; p.py = p.y; }
-      if (timer === 1) { mode = 'float'; nextMove = time + 1; }
+      if (timer === 1) { mode = 'float'; nextMove = time + 1; emit('up'); }
       return;
     }
     const floating = mode === 'float';
@@ -78,6 +81,7 @@ function createDoll(image, walls) {
       p.px = p.x; p.py = p.y;
       p.x += vx;
       p.y += vy + (floating ? 0 : GRAVITY * H * H);
+      if (mode === 'thrown' && (p.x < p.wall || p.x > w - p.wall || p.y > h - p.wall) && Math.hypot(vx, vy) > 5) emit('hit');
       if (p.x < p.wall || p.x > w - p.wall) { p.x = clamp(p.x, p.wall, w - p.wall); p.px = p.x + vx * 0.6; }
       if (p.y < p.wall || p.y > h - p.wall) { p.y = clamp(p.y, p.wall, h - p.wall); p.py = p.y + vy * 0.5; p.px = p.x - vx * 0.9; }
     }
@@ -88,12 +92,14 @@ function createDoll(image, walls) {
       }
       avx += ((tx - ax) * 1.5 - avx * 2) * H; ax += avx * H;
       avy += ((ty - ay) * 1.5 - avy * 2) * H; ay += avy * H;
-      const lean = clamp(avx * 0.002, -0.3, 0.3), c = Math.cos(lean), s = Math.sin(lean);
-      const bob = Math.sin(time * 3) * 4, waving = time < wave;
+      const { turn = 0, offset = {}, power = 1 } = pose();
+      const lean = clamp(avx * 0.002, -0.3, 0.3) + turn, c = Math.cos(lean), s = Math.sin(lean);
+      const bob = Math.sin(time * 3) * 4;
       for (const p of points) {
-        const flap = Math.sin(time * (waving ? 14 : 4)) * p.flap * (waving ? 4 : 1);
-        p.x += (ax + p.rx * c - p.ry * s - p.x) * p.stiff;
-        p.y += (ay + p.rx * s + p.ry * c + bob + flap - p.y) * p.stiff;
+        const [dx, dy] = offset[p.name] || [0, 0];
+        const rx = p.rx + dx, ry = p.ry + dy + Math.sin(time * 4) * p.flap, k = Math.min(p.stiff * power, 0.2);
+        p.x += (ax + rx * c - ry * s - p.x) * k;
+        p.y += (ay + rx * s + ry * c + bob - p.y) * k;
       }
     } else if (mode === 'thrown' && (timer -= H) <= 0) {
       recover();
@@ -137,7 +143,7 @@ function createDoll(image, walls) {
       if (!held) return;
       held.px = held.x; held.py = held.y;
       held.x = x + grabX; held.y = y + grabY;
-      if (Math.hypot(x - start.x, y - start.y) > 8) dragged = true;
+      if (!dragged && Math.hypot(x - start.x, y - start.y) > 8) { dragged = true; emit('drag'); }
       samples.push({ x, y, t });
       if (samples.length > 16) samples.shift();
     },
@@ -146,8 +152,8 @@ function createDoll(image, walls) {
       if (!dragged) {   // a tap: hop and wave
         held = null;
         if (before === 'float') mode = 'float'; else recover();
-        avy = -220; wave = time + 1.4;
-        navigator.vibrate?.(20);
+        avy = -220;
+        emit('tap');
         return;
       }
       const last = samples[samples.length - 1];
@@ -160,30 +166,20 @@ function createDoll(image, walls) {
         p.py = p.y - (vy * 0.85 + (p.y - p.py) * 0.15);
       }
       held = null; mode = 'thrown'; timer = 2.6;
+      emit('throw', Math.hypot(vx, vy) / H);
     },
     bounds() {
       const x0 = Math.min(...points.map(p => p.x - p.pad)), x1 = Math.max(...points.map(p => p.x + p.pad));
       const y0 = Math.min(...points.map(p => p.y - p.pad)), y1 = Math.max(...points.map(p => p.y + p.pad));
       return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, w: x1 - x0, h: y1 - y0 };
     },
-    draw(ctx, ox = 0, oy = 0) {
-      for (const [f, t, sx, sy, sw, sh, ax0, ay0, bx0, by0] of RIG.parts) {
-        const a = P[f], b = P[t];
-        if (f === 'neck' && t === 'waist') {   // skin behind the collar, so a bent neck shows no gap
-          ctx.strokeStyle = RIG.skin; ctx.lineWidth = 34 * S; ctx.lineCap = 'round';
-          ctx.beginPath();
-          ctx.moveTo(a.x - ox, a.y - oy);
-          ctx.lineTo(a.x + (b.x - a.x) * 0.2 - ox, a.y + (b.y - a.y) * 0.2 - oy);
-          ctx.stroke();
-        }
-        ctx.save();
-        ctx.translate(a.x - ox, a.y - oy);
-        ctx.rotate(angle(a, b));
-        ctx.scale(Math.hypot(b.x - a.x, b.y - a.y) / Math.hypot(bx0 - ax0, by0 - ay0), S * RIG.k);
-        ctx.rotate(-Math.atan2(by0 - ay0, bx0 - ax0));
-        ctx.drawImage(image, sx, sy, sw, sh, -ax0, -ay0, sw, sh);
-        ctx.restore();
-      }
+    P,
+    get mode() { return mode; },
+    // Fly toward a spot and stay for a while
+    goto(x, y, hold = 3) {
+      const { w, h } = walls();
+      [tx, ty] = inside(x, y, w, h);
+      nextMove = time + hold;
     },
   };
 }

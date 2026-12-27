@@ -24,6 +24,12 @@ class MainActivity : Activity() {
             box.addView(Button(this).apply { text = label; setOnClickListener { action() } })
         button("Summon pet") { summon() }
         button("Dismiss pet") { stopService(Intent(this, OverlayService::class.java)) }
+        button("Mute / unmute sounds") {
+            val prefs = getSharedPreferences("pet", MODE_PRIVATE)
+            val muted = !prefs.getBoolean("muted", false)
+            prefs.edit().putBoolean("muted", muted).apply()
+            Toast.makeText(this, if (muted) "Sounds off" else "Sounds on", Toast.LENGTH_SHORT).show()
+        }
         setContentView(box)
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
     }

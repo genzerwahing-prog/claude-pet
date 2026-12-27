@@ -1,50 +1,74 @@
-// The robot and its animations, shared by the web app and the Android overlay.
-const ROBOT_CSS = `
-.bot{width:100%;height:100%;transition:transform .15s}
-.bot svg{width:100%;height:100%;overflow:visible;pointer-events:none}
-.all{transform-origin:50px 58px;animation:bob 1.6s ease-in-out infinite}
-.flame{transform-origin:50px 94px;animation:flick .12s infinite alternate}
-.antenna{transform-origin:50px 16px;animation:sway 1.2s ease-in-out infinite alternate}
-.arm{transform-origin:75px 70px;animation:sway .7s ease-in-out infinite alternate}
-.eyes{transform-origin:50px 40px;animation:blink 4s infinite}
-.face{display:none}
-.fly .f-fly,.held .f-held,.thrown .f-thrown,.happy .f-happy{display:inline}
-.held .all{animation:sway .18s linear infinite alternate}
-.thrown .all{animation:spin .6s linear infinite}
-.happy .all{animation:hop .3s ease-out infinite alternate}
-.held .flame,.thrown .flame{display:none}
-@keyframes bob{50%{transform:translateY(-5px)}}
-@keyframes flick{to{transform:scaleY(.6)}}
-@keyframes sway{from{transform:rotate(-10deg)}to{transform:rotate(10deg)}}
-@keyframes blink{0%,94%,100%{transform:scaleY(1)}97%{transform:scaleY(.1)}}
-@keyframes spin{to{transform:rotate(360deg)}}
-@keyframes hop{to{transform:translateY(-9px)}}`;
-
-const ROBOT_SVG = `<svg viewBox="-10 -12 120 130"><g class="all">
-<path class="flame" d="M40 93Q50 118 60 93Z" fill="#ffb03a"/>
-<rect x="30" y="64" width="40" height="30" rx="14" fill="#d97757"/>
-<circle cx="50" cy="80" r="6" fill="#fff1dc"/>
-<rect x="19" y="68" width="11" height="20" rx="5.5" fill="#b9573a"/>
-<rect class="arm" x="70" y="68" width="11" height="20" rx="5.5" fill="#b9573a"/>
-<g class="antenna"><path d="M50 16V7" stroke="#b9573a" stroke-width="3"/><circle cx="50" cy="5" r="5" fill="#ffd27a"/></g>
-<rect x="12" y="15" width="76" height="52" rx="24" fill="#e98d6b"/>
-<rect x="21" y="24" width="58" height="35" rx="15" fill="#2a2440"/>
-<g fill="#fff1dc" stroke="#fff1dc" stroke-width="3" stroke-linecap="round">
-<g class="face f-fly"><g class="eyes" stroke="none"><ellipse cx="38" cy="40" rx="5" ry="7"/><ellipse cx="62" cy="40" rx="5" ry="7"/></g><path d="M46 51q4 4 8 0" fill="none"/></g>
-<g class="face f-happy" fill="none"><path d="M32 43q6-9 12 0M56 43q6-9 12 0M44 49q6 7 12 0"/></g>
-<g class="face f-held" stroke="none"><circle cx="38" cy="39" r="7"/><circle cx="62" cy="39" r="7"/><circle cx="50" cy="52" r="3.5"/></g>
-<g class="face f-thrown" fill="none"><path d="M33 35l10 10M43 35l-10 10M57 35l10 10M67 35l-10 10M43 53l4-3 6 3 4-3"/></g>
-</g>
-<ellipse cx="28" cy="51" rx="4" ry="2.5" fill="#ff8fa3"/><ellipse cx="72" cy="51" rx="4" ry="2.5" fill="#ff8fa3"/>
-</g></svg>`;
-
-// Draws the robot inside host and returns pose(state, leanDegrees).
-function makeRobot(host) {
-  document.head.insertAdjacentHTML('beforeend', `<style>${ROBOT_CSS}</style>`);
-  host.innerHTML = `<div class="bot fly">${ROBOT_SVG}</div>`;
-  const bot = host.firstChild;
-  return (state, lean = 0) => {
-    bot.className = 'bot ' + state;
-    bot.style.transform = `rotate(${lean}deg)`;
+// Draws the robot from the ragdoll's joints.
+function drawRobot(ctx, J, look, ox, oy) {
+  const at = p => [p.x - ox, p.y - oy];
+  const limb = (color, width, ...joints) => {
+    ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineCap = ctx.lineJoin = 'round';
+    ctx.beginPath();
+    joints.forEach((j, i) => ctx[i ? 'lineTo' : 'moveTo'](...at(j)));
+    ctx.stroke();
   };
+  const box = (x, y, w, h, r, color) => { ctx.fillStyle = color; ctx.beginPath(); ctx.roundRect(x, y, w, h, r); ctx.fill(); };
+  const dot = (x, y, r, color) => { ctx.fillStyle = color; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); };
+
+  for (const side of 'LR') {
+    const [x, y] = at(J['to' + side]);
+    if (look.flying) box(x - 3, y + 5, 6, 5 + Math.random() * 8, 3, '#ffb03a');   // jet flames
+    limb('#b9573a', 9, J['hip' + side], J['kn' + side], J['an' + side]);
+    limb('#e98d6b', 12, J['an' + side], J['to' + side]);
+  }
+  limb('#d97757', 30, J.neck, J.pelvis);
+  dot(...at(J.waist), 5, look.light);
+  for (const side of 'LR') {
+    limb('#b9573a', 8, J['sh' + side], J['el' + side], J['wr' + side], J['hd' + side]);
+    dot(...at(J['hd' + side]), 6.5, '#e98d6b');
+  }
+  const [nx, ny] = at(J.neck), [hx, hy] = at(J.head);
+  ctx.save();
+  ctx.translate((nx + hx) / 2, (ny + hy) / 2);
+  ctx.rotate(Math.atan2(hy - ny, hx - nx) + Math.PI / 2);
+  ctx.strokeStyle = '#b9573a'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(0, -22); ctx.quadraticCurveTo(0, -28, look.wiggle, -33); ctx.stroke();
+  dot(look.wiggle, -34, 5, look.light);
+  box(-36, -9, 10, 20, 5, '#b9573a');
+  box(26, -9, 10, 20, 5, '#b9573a');
+  box(-31, -24, 62, 48, 20, '#e98d6b');
+  box(-24, -17, 48, 34, 13, '#2a2440');
+  drawFace(ctx, look);
+  ctx.restore();
+}
+
+function drawFace(ctx, { face, t, lx, ly }) {
+  const ink = '#9ff5ff';
+  ctx.fillStyle = ctx.strokeStyle = ink;
+  ctx.lineWidth = 3; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const path = (...p) => { ctx.beginPath(); p.forEach(([x, y], i) => ctx[i ? 'lineTo' : 'moveTo'](x, y)); ctx.stroke(); };
+  const arc = (x, y, r, from = 0, to = 6.3) => { ctx.beginPath(); ctx.arc(x, y, r, from, to); ctx.stroke(); };
+  const oval = (x, y, rx, ry) => { ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, 7); ctx.fill(); };
+  const eyes = (h = t % 4 > 3.85 ? 0.7 : 6) => { oval(-11 + lx, -3 + ly, 4, h); oval(11 + lx, -3 + ly, 4, h); };
+  const glyphs = (g, color) => { ctx.fillStyle = color; ctx.font = '19px system-ui'; ctx.fillText(g, -11, -2); ctx.fillText(g, 11, -2); ctx.fillStyle = ink; };
+  const grin = r => { ctx.beginPath(); ctx.arc(0, 6, r, 0, Math.PI); ctx.fill(); };
+  const smile = () => arc(0, 5, 5, 0.3, 2.8);
+  const frown = () => arc(0, 13, 5, 3.5, 5.9);
+  switch (face) {
+    case 'happy': arc(-11, 0, 5, 3.3, 6.1); arc(11, 0, 5, 3.3, 6.1); grin(6); break;
+    case 'wink': oval(-11, -3, 4, 6); arc(11, 0, 5, 3.3, 6.1); smile(); break;
+    case 'love': glyphs('♥', '#ff6b9a'); smile(); break;
+    case 'party': glyphs('★', '#ffd27a'); grin(7); break;
+    case 'angry': path([-17, -12], [-6, -7]); path([17, -12], [6, -7]); eyes(3); frown(); break;
+    case 'scared': arc(-11, -3, 7); arc(11, -3, 7); oval(0, 11, 3, 4); break;
+    case 'dizzy':
+      for (const x of [-11, 11]) { arc(x, -3, 6, t * 8, t * 8 + 4.5); arc(x, -3, 2, t * 8 + 3, t * 8 + 6); }
+      path([-7, 11], [-3, 8], [3, 12], [7, 9]); break;
+    case 'sleepy': path([-16, -2], [-6, -2]); path([6, -2], [16, -2]); arc(0, 9, 2.5); break;
+    case 'sad':
+      eyes(5); frown(); ctx.fillStyle = '#5ab8ff';
+      oval(-15, 6 + (t * 14) % 8, 2.5, 3.5); oval(15, 6 + (t * 14 + 4) % 8, 2.5, 3.5); break;
+    case 'curious': oval(-11, -2, 3, 4); oval(11, -4, 5, 7); arc(2, 10, 2.5); break;
+    case 'sus': oval(-6, -1, 4, 3); oval(15, -1, 4, 3); path([-17, -5], [-4, -5]); path([5, -5], [19, -5]); path([-4, 10], [7, 9]); break;
+    case 'cool':
+      ctx.fillStyle = '#000'; ctx.lineWidth = 1.5;
+      for (const x of [-20, 3]) { ctx.fillRect(x, -9, 17, 10); ctx.strokeRect(x, -9, 17, 10); }
+      path([-3, -7], [3, -7]); ctx.lineWidth = 3; arc(1, 6, 6, 0.2, 1.8); break;
+    default: eyes(); smile();
+  }
 }

@@ -1,6 +1,6 @@
 // Network first, so new deploys show up; cache is the offline fallback.
-const CACHE = 'pet-v1';
-const FILES = ['./', 'index.html', 'robot.js', 'app.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
+const CACHE = 'pet-v2';
+const FILES = ['./', 'index.html', 'rig.js', 'ragdoll.js', 'chibi.png', 'app.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', e => {
